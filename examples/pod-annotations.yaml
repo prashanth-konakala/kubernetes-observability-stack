@@ -1,0 +1,22 @@
+# Add these annotations to an application pod template so the
+# kubernetes-pods scrape job in manifests/prometheus/configmap.yaml picks it up.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: example-service
+  labels: {app: example-service}
+  annotations:
+    prometheus.io/scrape: "true"
+    prometheus.io/path: /metrics
+    prometheus.io/port: "8000"
+spec:
+  containers:
+    - name: app
+      image: example-service:latest # placeholder - use your image
+      ports:
+        - containerPort: 8000
+      env:
+        - name: OTEL_EXPORTER_OTLP_ENDPOINT
+          value: http://otel-collector.observability.svc:4317
+        - name: OTEL_SERVICE_NAME
+          value: example-service
