@@ -1,0 +1,44 @@
+{
+  "name": "Kubernetes service health (Dynatrace)",
+  "platform": "Dynatrace",
+  "description": "Example Dynatrace dashboard definition: service RED, SLO burn, infra saturation. Import/adapt via Dynatrace Dashboards API; replace management-zone placeholders.",
+  "tiles": [
+    {
+      "title": "Request rate by service",
+      "metric": "builtin:service.requestCount.total",
+      "visualization": "graph"
+    },
+    {
+      "title": "Error rate %",
+      "metric": "builtin:service.errors.total.rate",
+      "visualization": "graph",
+      "thresholds": [
+        {
+          "value": 1.44,
+          "color": "red"
+        }
+      ]
+    },
+    {
+      "title": "Response time p95",
+      "metric": "builtin:service.response.time",
+      "aggregation": "percentile95",
+      "visualization": "graph"
+    },
+    {
+      "title": "SLO burn (30d, 99.9%)",
+      "metric": "custom:slo.burn_rate",
+      "visualization": "single-value"
+    },
+    {
+      "title": "Node CPU / memory saturation",
+      "metric": "builtin:host.cpu.usage",
+      "visualization": "graph"
+    },
+    {
+      "title": "Pod restarts",
+      "metric": "builtin:kubernetes.container.restarts",
+      "visualization": "table"
+    }
+  ]
+}

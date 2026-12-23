@@ -1,0 +1,20 @@
+# Splunk HTTP Event Collector (HEC) output settings shared by the
+# Universal Forwarder and the OpenTelemetry Collector's Splunk HEC
+# exporter. The token itself lives in the splunk-hec Secret, never here.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: splunk-hec-config
+  namespace: observability
+data:
+  hec-endpoint: "https://splunk-hec.example.com:8088/services/collector" # placeholder
+  hec-index: "k8s_logs"
+  hec-sourcetype: "kube:container"
+  outputs.conf: |
+    [httpout]
+    defaultGroup = splunk_hec
+    [httpout:splunk_hec]
+    uri = https://splunk-hec.example.com:8088
+    token = ${SPLUNK_HEC_TOKEN}
+    index = k8s_logs
+    useACK = true

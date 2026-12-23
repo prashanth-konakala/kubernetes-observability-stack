@@ -24,7 +24,7 @@ an SLO of 99.9% pages constantly and teaches people to ignore it. Set the
 SLO slightly above demonstrated performance, tighten as the system improves,
 and price the last nine honestly — each extra nine costs roughly 10x.
 
-## Burn-rate alerting (what monitoring/alerts.yml does)
+## Burn-rate alerting (what monitoring/slo-alerts.yaml does)
 
 Alert on *how fast the budget is being spent*, over two windows at once:
 

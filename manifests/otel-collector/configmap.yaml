@@ -5,6 +5,9 @@ metadata:
   namespace: observability
 data:
   config.yaml: |
+    # OpenTelemetry Collector: OTLP in, fan-out to the platforms I use.
+    # I have recently started working with OpenTelemetry; this collector is
+    # the standard path for new services so instrumentation stays portable.
     receivers:
       otlp:
         protocols:
@@ -15,19 +18,41 @@ data:
       memory_limiter:
         check_interval: 1s
         limit_mib: 512
+      resource:
+        attributes:
+          - key: k8s.cluster.name
+            value: eks-prod
+            action: upsert
     exporters:
-      prometheus:
-        endpoint: 0.0.0.0:8889
-        namespace: otel
+      # Dynatrace OTLP ingest (via tenant or ActiveGate)
+      otlphttp/dynatrace:
+        endpoint: ${env:DT_OTLP_ENDPOINT}
+        headers:
+          Authorization: "Api-Token ${env:DT_DATA_INGEST_TOKEN}"
+      # Datadog exporter (traces, metrics, logs)
+      datadog:
+        api:
+          key: ${env:DD_API_KEY}
+          site: datadoghq.com
+      # Splunk HEC exporter (logs and events)
+      splunk_hec:
+        token: ${env:SPLUNK_HEC_TOKEN}
+        endpoint: ${env:SPLUNK_HEC_ENDPOINT}
+        index: k8s_logs
+        sourcetype: otel
       debug:
         verbosity: basic
     service:
       pipelines:
         traces:
           receivers: [otlp]
-          processors: [memory_limiter, batch]
-          exporters: [debug] # point at Tempo/Jaeger/your tracing backend
+          processors: [memory_limiter, resource, batch]
+          exporters: [otlphttp/dynatrace, datadog]
         metrics:
           receivers: [otlp]
-          processors: [memory_limiter, batch]
-          exporters: [prometheus]
+          processors: [memory_limiter, resource, batch]
+          exporters: [otlphttp/dynatrace, datadog]
+        logs:
+          receivers: [otlp]
+          processors: [memory_limiter, resource, batch]
+          exporters: [splunk_hec, datadog]

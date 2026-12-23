@@ -1,0 +1,23 @@
+{
+  "title": "Kubernetes service health (Splunk)",
+  "platform": "Splunk",
+  "description": "Example Splunk dashboard panels as SPL searches. Build in Splunk Dashboard Studio; adapt index/sourcetype.",
+  "panels": [
+    {
+      "title": "Error ratio by service",
+      "spl": "index=k8s_logs sourcetype=kube:container earliest=-1h | stats count as total, sum(eval(status>=500)) as errors by service | eval error_ratio=errors/total"
+    },
+    {
+      "title": "Top failing endpoints",
+      "spl": "index=k8s_logs status>=500 earliest=-6h | top limit=20 service, path, status"
+    },
+    {
+      "title": "Latency p95 by service",
+      "spl": "index=k8s_logs earliest=-1h | stats perc95(duration_ms) as p95 by service"
+    },
+    {
+      "title": "Crash-looping pods",
+      "spl": "index=k8s_events reason=BackOff earliest=-15m | stats count by namespace, pod | where count > 3"
+    }
+  ]
+}

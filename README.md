@@ -1,8 +1,9 @@
 # Kubernetes Observability Stack
 
-> Metrics, logs, traces and SLOs for Kubernetes — Prometheus, Grafana, Loki
-> and OpenTelemetry, wired together with alert rules that page on user pain,
-> not on noise.
+> Metrics, logs, traces and SLOs for Kubernetes with the tools I actually
+> use in production: **Dynatrace, Splunk and Datadog** (plus Apica synthetic
+> checks), and **OpenTelemetry** — which I have recently started working
+> with — as the vendor-neutral instrumentation layer.
 
 By **Prashanth Konakala** — DevOps & Site Reliability Engineer.
 
@@ -11,66 +12,80 @@ By **Prashanth Konakala** — DevOps & Site Reliability Engineer.
 ```mermaid
 flowchart LR
     subgraph Cluster[Kubernetes cluster]
-        APP[Applications<br/>/metrics + OTLP traces]
-        NE[node-exporter]
-        KSM[kube-state-metrics]
-        OTEL[OpenTelemetry Collector]
-        PROM[Prometheus]
-        LOKI[Loki]
-        GRAF[Grafana]
-        AM[Alertmanager]
+        APP[Applications<br/>OTLP traces/metrics/logs]
+        OA[Dynatrace OneAgent<br/>DaemonSet]
+        DDA[Datadog Agent<br/>DaemonSet + APM]
+        UF[Splunk Universal<br/>Forwarder]
+        OTEL[OpenTelemetry<br/>Collector]
     end
-    APP -->|scrape| PROM
-    NE --> PROM
-    KSM --> PROM
+    APP --> OA
+    APP --> DDA
+    APP -->|stdout logs| UF
     APP -->|OTLP| OTEL
-    OTEL -->|metrics / traces| PROM
-    APP -->|stdout logs| LOKI
-    PROM --> GRAF
-    LOKI --> GRAF
-    PROM --> AM
-    AM -->|page / ticket| ONCALL[On-call]
+    OA --> DT[Dynatrace<br/>APM, infra, RUM, Davis AI]
+    OTEL -->|OTLP/HTTP| DT
+    OTEL -->|Datadog exporter| DD[Datadog<br/>APM, infra, monitors]
+    DDA --> DD
+    UF -->|HEC| SPL[Splunk<br/>SPL search, dashboards, alerts]
+    OTEL -->|Splunk HEC exporter| SPL
+    DT --> ONCALL[On-call]
+    DD --> ONCALL
+    SPL --> ONCALL
+    APICA[Apica synthetic checks] --> ONCALL
 ```
 
-- **Metrics** answer "is it healthy, and how badly?" (Prometheus)
-- **Logs** answer "what exactly happened?" (Loki, label-indexed, cheap)
-- **Traces** answer "where did the time go?" (OpenTelemetry)
-- **SLOs** answer "should a human be woken up?" (burn-rate alerts)
+- **Dynatrace** answers "where is the problem and what caused it?" —
+  OneAgent auto-instrumentation, service flow, Davis AI root-cause analysis.
+- **Splunk** answers "what exactly happened, across every log?" — SPL
+  search, event correlation, saved-search alerting.
+- **Datadog** answers "how is the platform behaving right now?" — Agent/APM,
+  infrastructure metrics, monitors and dashboards.
+- **OpenTelemetry** is the portable plumbing: instrument once with OTLP,
+  export to Dynatrace, Datadog or Splunk without re-instrumenting apps.
+  I have started working with OTel recently and am adopting it as the
+  standard path for new services.
+- **SLOs** answer "should a human be woken up?" — burn-rate alerting
+  implemented per platform in `monitoring/slo-alerts.yaml`.
 
 ## What's inside
 
 | Path | Contents |
 |---|---|
 | `manifests/namespace.yaml` | `observability` namespace |
-| `manifests/prometheus/` | Prometheus config, deployment, service, RBAC |
-| `manifests/grafana/` | Grafana deployment + provisioned datasources |
-| `manifests/loki/` | Loki single-binary example deployment |
-| `manifests/otel-collector/` | OpenTelemetry Collector (OTLP in, Prometheus out) |
-| `manifests/exporters/` | node-exporter DaemonSet, kube-state-metrics |
-| `monitoring/alerts.yml` | Recording + alerting rules (SLO burn rate, saturation) |
-| `monitoring/prometheus-rule.yaml` | Same rules as a Prometheus Operator `PrometheusRule` |
-| `dashboards/` | Grafana dashboard JSON: cluster, service RED, SLO |
+| `manifests/dynatrace/` | OneAgent DaemonSet + ActiveGate examples |
+| `manifests/datadog/` | Datadog Agent DaemonSet + Cluster Agent examples |
+| `manifests/splunk/` | Universal Forwarder DaemonSet + HEC output config |
+| `manifests/otel-collector/` | OpenTelemetry Collector: OTLP in, Dynatrace/Datadog/Splunk HEC out |
+| `monitoring/slo-alerts.yaml` | SLO burn-rate + saturation alerts as Dynatrace metric events, Datadog monitors and Splunk saved searches |
+| `monitoring/splunk-spl-queries.md` | SPL queries for errors, latency, crash loops and burn rate |
+| `dashboards/` | Example dashboard definitions: Dynatrace, Datadog, Splunk |
 | `docs/slo-guide.md` | How to pick SLOs and error budgets |
 | `docs/alerting-runbooks.md` | What to do when each alert fires |
-| `docs/architecture.md` | Design choices, scaling path, retention |
-| `examples/` | Minimal instrumented Python service (metrics + traces) |
+| `docs/architecture.md` | Design choices, data flow, retention, security |
+| `examples/` | Minimal OpenTelemetry-instrumented Python service + pod annotations |
 | `scripts/validate_manifests.py` | YAML/JSON validation used by CI |
 
-## Quick start (local / non-production)
+## Quick start (reference, non-production)
 
 ```bash
+# 1. Create secrets first (never commit real tokens):
+kubectl -n observability create secret generic dynatrace-tokens \
+  --from-literal=api-token=<DT_API_TOKEN> --from-literal=data-ingest-token=<DT_INGEST_TOKEN>
+kubectl -n observability create secret generic datadog-keys \
+  --from-literal=api-key=<DD_API_KEY>
+kubectl -n observability create secret generic splunk-hec \
+  --from-literal=hec-token=<SPLUNK_HEC_TOKEN>
+# 2. Replace placeholder tenant/site/HEC endpoints in the manifests, then:
 kubectl apply -k manifests/
 kubectl -n observability get pods
-kubectl -n observability port-forward svc/grafana 3000:3000
-# Grafana: http://localhost:3000  (change the default admin password immediately)
 ```
 
-> These are **reference manifests**, deliberately small and readable. For
-> production, most teams run the `kube-prometheus-stack` Helm chart (or a
-> managed service) and keep their own rules/dashboards — which is exactly
-> what `monitoring/` and `dashboards/` here are for. Pin image versions,
-> set resource limits, use persistent storage and real ingress/auth before
-> any shared use. Never expose Prometheus/Grafana publicly without auth.
+> These are **reference manifests**, deliberately small and readable. In
+> production I deploy the vendor operators/Helm charts (Dynatrace Operator,
+> Datadog Operator/Helm, Splunk Connect) and keep dashboards, SLOs and
+> alert definitions as code — which is what `monitoring/` and `dashboards/`
+> here are for. Pin image versions, set resource limits, and never expose
+> agent/collector endpoints publicly.
 
 ## Alerting philosophy
 
@@ -78,7 +93,7 @@ kubectl -n observability port-forward svc/grafana 3000:3000
    causes (disk filling, cert expiring).
 2. **Every alert links a runbook** (`docs/alerting-runbooks.md`).
 3. **Multi-window burn-rate alerts** catch fast and slow burns without
-   flapping — see `monitoring/alerts.yml`.
+   flapping — see `monitoring/slo-alerts.yaml`.
 4. If an alert needs no human action, it is a dashboard panel, not an alert.
 
 ## License

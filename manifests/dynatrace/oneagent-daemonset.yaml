@@ -1,0 +1,42 @@
+# Dynatrace OneAgent (cloud-native example). In production, prefer the
+# Dynatrace Operator + DynaKube custom resource; this DaemonSet shows the
+# moving parts. Replace the tenant URL placeholder before applying.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: dynatrace-oneagent
+  namespace: observability
+  labels: {app: dynatrace-oneagent}
+spec:
+  selector:
+    matchLabels: {app: dynatrace-oneagent}
+  template:
+    metadata:
+      labels: {app: dynatrace-oneagent}
+    spec:
+      hostNetwork: true
+      hostPID: true
+      tolerations:
+        - {operator: Exists}
+      containers:
+        - name: oneagent
+          image: dynatrace/oneagent:latest # pin a version in production
+          args: ["--set-app-log-content-access=true"]
+          env:
+            - name: DT_TENANT_URL
+              value: https://<tenant-id>.live.dynatrace.com # placeholder
+            - name: DT_API_TOKEN
+              valueFrom:
+                secretKeyRef: {name: dynatrace-tokens, key: api-token}
+            - name: DT_NETWORK_ZONE
+              value: eks-prod
+          securityContext:
+            privileged: true # OneAgent needs host access for auto-instrumentation
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: 500m, memory: 512Mi}
+          volumeMounts:
+            - {name: host-root, mountPath: /mnt/root, readOnly: true}
+      volumes:
+        - name: host-root
+          hostPath: {path: /}

@@ -4,7 +4,7 @@ metadata:
   name: otel-collector
   namespace: observability
 spec:
-  replicas: 1
+  replicas: 2
   selector:
     matchLabels: {app: otel-collector}
   template:
@@ -15,10 +15,25 @@ spec:
         - name: otel-collector
           image: otel/opentelemetry-collector-contrib:0.109.0
           args: ["--config=/etc/otel/config.yaml"]
+          env:
+            - name: DT_OTLP_ENDPOINT
+              value: https://<tenant-id>.live.dynatrace.com/api/v2/otlp # placeholder
+            - name: DT_DATA_INGEST_TOKEN
+              valueFrom:
+                secretKeyRef: {name: dynatrace-tokens, key: data-ingest-token, optional: true}
+            - name: DD_API_KEY
+              valueFrom:
+                secretKeyRef: {name: datadog-keys, key: api-key, optional: true}
+            - name: SPLUNK_HEC_TOKEN
+              valueFrom:
+                secretKeyRef: {name: splunk-hec, key: hec-token, optional: true}
+            - name: SPLUNK_HEC_ENDPOINT
+              valueFrom:
+                configMapKeyRef: {name: splunk-hec-config, key: hec-endpoint}
           ports:
             - {name: otlp-grpc, containerPort: 4317}
             - {name: otlp-http, containerPort: 4318}
-            - {name: metrics, containerPort: 8889}
+            - {name: health, containerPort: 13133}
           resources:
             requests: {cpu: 100m, memory: 256Mi}
             limits: {cpu: 500m, memory: 512Mi}
@@ -39,4 +54,3 @@ spec:
   ports:
     - {name: otlp-grpc, port: 4317, targetPort: 4317}
     - {name: otlp-http, port: 4318, targetPort: 4318}
-    - {name: metrics, port: 8889, targetPort: 8889}

@@ -1,0 +1,43 @@
+# Dynatrace ActiveGate: routing/aggregation point between OneAgents,
+# extensions and the Dynatrace tenant. Also serves as the OTLP ingest
+# endpoint target for the OpenTelemetry Collector in restricted networks.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dynatrace-activegate
+  namespace: observability
+  labels: {app: dynatrace-activegate}
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app: dynatrace-activegate}
+  template:
+    metadata:
+      labels: {app: dynatrace-activegate}
+    spec:
+      containers:
+        - name: activegate
+          image: dynatrace/activegate:latest # pin a version in production
+          env:
+            - name: DT_TENANT_URL
+              value: https://<tenant-id>.live.dynatrace.com # placeholder
+            - name: DT_API_TOKEN
+              valueFrom:
+                secretKeyRef: {name: dynatrace-tokens, key: api-token}
+            - name: DT_CAPABILITIES
+              value: "kubernetes-monitoring,metrics-ingest,otlp-ingest"
+          ports:
+            - {name: https, containerPort: 9999}
+          resources:
+            requests: {cpu: 250m, memory: 512Mi}
+            limits: {cpu: 1000m, memory: 1Gi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dynatrace-activegate
+  namespace: observability
+spec:
+  selector: {app: dynatrace-activegate}
+  ports:
+    - {name: https, port: 9999, targetPort: 9999}

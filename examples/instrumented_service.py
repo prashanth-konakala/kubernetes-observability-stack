@@ -1,22 +1,60 @@
-"""Minimal example: Prometheus metrics + OpenTelemetry traces in one service.
+"""Minimal example: OpenTelemetry traces + metrics in one service.
 
-Run:  pip install prometheus-client opentelemetry-sdk opentelemetry-exporter-otlp
-      python instrumented_service.py   # metrics on :8000/metrics
-Annotate the pod prometheus.io/scrape=true so Prometheus finds it.
+I have recently started working with OpenTelemetry; this is the pattern I
+am adopting for new services. Telemetry goes to the OpenTelemetry
+Collector, which exports to Dynatrace, Datadog and Splunk HEC.
+
+Run:  pip install opentelemetry-sdk opentelemetry-exporter-otlp
+      OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector.observability.svc:4317 \
+      python instrumented_service.py
 """
-from prometheus_client import Counter, Histogram, start_http_server
+import os
 
-REQUESTS = Counter("http_requests_total", "HTTP requests", ["job", "code"])
-LATENCY = Histogram("http_request_duration_seconds", "Request latency",
-                    ["job"], buckets=(0.05, 0.1, 0.25, 0.5, 1, 2.5, 5))
+try:
+    from opentelemetry import metrics, trace
+    from opentelemetry.exporter.otlp.proto.grpc.metric_exporter import OTLPMetricExporter
+    from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
+    from opentelemetry.sdk.metrics import MeterProvider
+    from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
+    from opentelemetry.sdk.resources import Resource
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import BatchSpanProcessor
+except ImportError:  # keep the example runnable without the SDK installed
+    metrics = trace = None
 
-def handle_request(job: str = "example-service") -> int:
-    """Stand-in handler showing where metrics are recorded."""
-    with LATENCY.labels(job=job).time():
-        status = 200  # real handler logic goes here
-    REQUESTS.labels(job=job, code=str(status)).inc()
+
+def setup_telemetry(service_name: str = "example-service"):
+    """Configure OTLP trace/metric export to the collector, if SDK present."""
+    if trace is None:
+        print("OpenTelemetry SDK not installed; running without telemetry.")
+        return None, None
+    resource = Resource.create({"service.name": service_name})
+    tracer_provider = TracerProvider(resource=resource)
+    tracer_provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))
+    trace.set_tracer_provider(tracer_provider)
+    reader = PeriodicExportingMetricReader(OTLPMetricExporter())
+    metrics.set_meter_provider(MeterProvider(resource=resource, metric_readers=[reader]))
+    tracer = trace.get_tracer(service_name)
+    meter = metrics.get_meter(service_name)
+    requests = meter.create_counter("http.requests", description="HTTP requests")
+    latency = meter.create_histogram("http.request.duration", unit="ms")
+    return tracer, (requests, latency)
+
+
+def handle_request(tracer=None, instruments=None, job: str = "example-service") -> int:
+    """Stand-in handler showing where spans/metrics are recorded."""
+    status = 200  # real handler logic goes here
+    if tracer is not None and instruments is not None:
+        requests, latency = instruments
+        with tracer.start_as_current_span("handle_request") as span:
+            span.set_attribute("http.status_code", status)
+            requests.add(1, {"job": job, "code": str(status)})
+            latency.record(12.5, {"job": job})
     return status
 
+
 if __name__ == "__main__":
-    start_http_server(8000)
-    print("Serving /metrics on :8000 - wire handle_request() to your framework.")
+    endpoint = os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4317")
+    tracer, instruments = setup_telemetry()
+    print(f"Example service ready; OTLP endpoint: {endpoint}")
+    print("handle_request() ->", handle_request(tracer, instruments))

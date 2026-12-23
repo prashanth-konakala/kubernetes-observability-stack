@@ -1,0 +1,74 @@
+# SLO burn-rate and saturation alerts, defined once and implemented per
+# platform. SLO example: 99.9% of requests succeed over 30 days
+# (error budget 0.1%). Adapt service names, indexes and tags to your estate.
+slo:
+  name: checkout-availability
+  target_percent: 99.9
+  window_days: 30
+  error_budget_ratio: 0.001
+
+alerts:
+  - name: SLOFastBurn
+    severity: page
+    meaning: Burning budget at 14.4x; 2% of the 30-day budget in ~1h.
+    runbook: docs/alerting-runbooks.md#slofastburn
+    dynatrace:
+      type: metric-event
+      metric: builtin:service.errors.total.rate
+      condition: "error rate > 1.44% for 5m and 1h windows"
+    datadog:
+      type: monitor
+      query: "avg(last_5m):sum:trace.web.request.errors{env:prod}.as_rate() / sum:trace.web.request.hits{env:prod}.as_rate() > 0.0144"
+    splunk:
+      type: saved-search
+      spl: |
+        index=k8s_logs sourcetype=kube:container earliest=-1h
+        | stats count as total, sum(eval(status>=500)) as errors by service
+        | eval error_ratio=errors/total
+        | where error_ratio > 0.0144
+  - name: SLOSlowBurn
+    severity: ticket
+    meaning: Burning budget at 6x over 6h. Investigate in business hours.
+    runbook: docs/alerting-runbooks.md#sloslowburn
+    dynatrace:
+      type: metric-event
+      metric: builtin:service.errors.total.rate
+      condition: "error rate > 0.6% for 1h and 6h windows"
+    datadog:
+      type: monitor
+      query: "avg(last_1h):sum:trace.web.request.errors{env:prod}.as_rate() / sum:trace.web.request.hits{env:prod}.as_rate() > 0.006"
+    splunk:
+      type: saved-search
+      spl: |
+        index=k8s_logs sourcetype=kube:container earliest=-6h
+        | stats count as total, sum(eval(status>=500)) as errors by service
+        | eval error_ratio=errors/total
+        | where error_ratio > 0.006
+  - name: NodeDiskFillingUp
+    severity: ticket
+    meaning: Node disk below 15% free.
+    runbook: docs/alerting-runbooks.md#nodediskfillingup
+    dynatrace: {type: metric-event, metric: builtin:host.disk.avail, condition: "available < 15%"}
+    datadog: {type: monitor, query: "avg(last_10m):system.disk.in_use{*} by {host} > 0.85"}
+    splunk: {type: saved-search, spl: "index=infra sourcetype=df earliest=-10m | where pct_free < 15"}
+  - name: PodCrashLooping
+    severity: ticket
+    meaning: Pod restarted more than 3 times in 15 minutes.
+    runbook: docs/alerting-runbooks.md#podcrashlooping
+    dynatrace: {type: metric-event, metric: builtin:kubernetes.container.restarts, condition: "restarts > 3 in 15m"}
+    datadog: {type: monitor, query: "sum(last_15m):kubernetes.containers.restarts{*} by {pod_name} > 3"}
+    splunk: {type: saved-search, spl: "index=k8s_events reason=BackOff earliest=-15m | stats count by namespace, pod | where count > 3"}
+  - name: DeploymentReplicasUnavailable
+    severity: page
+    meaning: Available replicas below desired for 10 minutes.
+    runbook: docs/alerting-runbooks.md#deploymentreplicasunavailable
+    dynatrace: {type: metric-event, metric: builtin:kubernetes.workload.pods, condition: "available < desired for 10m"}
+    datadog: {type: monitor, query: "avg(last_10m):kubernetes_state.deployment.replicas_available{*} by {deployment} < 1"}
+    splunk: {type: saved-search, spl: "index=k8s_events earliest=-10m | stats latest(available) as available, latest(desired) as desired by deployment | where available < desired"}
+  - name: HighPodMemoryVsLimit
+    severity: ticket
+    meaning: Container memory above 90% of limit (OOMKill risk).
+    runbook: docs/alerting-runbooks.md#highpodmemoryvslimit
+    dynatrace: {type: metric-event, metric: builtin:kubernetes.container.memory_working_set, condition: "memory > 90% of limit"}
+    datadog: {type: monitor, query: "avg(last_10m):kubernetes.memory.usage_pct{*} by {pod_name} > 0.9"}
+    splunk: {type: saved-search, spl: "index=infra sourcetype=kube:stats earliest=-10m | where mem_pct_of_limit > 90"}

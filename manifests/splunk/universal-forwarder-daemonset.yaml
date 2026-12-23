@@ -1,0 +1,44 @@
+# Splunk Universal Forwarder DaemonSet (example): tails container logs on
+# each node and forwards them to Splunk via HEC. In production, Splunk
+# Connect for Kubernetes (Fluent Bit based) is the usual deployment.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: splunk-universal-forwarder
+  namespace: observability
+  labels: {app: splunk-universal-forwarder}
+spec:
+  selector:
+    matchLabels: {app: splunk-universal-forwarder}
+  template:
+    metadata:
+      labels: {app: splunk-universal-forwarder}
+    spec:
+      tolerations:
+        - {operator: Exists}
+      containers:
+        - name: universal-forwarder
+          image: splunk/universalforwarder:latest # pin a version in production
+          env:
+            - name: SPLUNK_START_ARGS
+              value: --accept-license
+            - name: SPLUNK_HEC_TOKEN
+              valueFrom:
+                secretKeyRef: {name: splunk-hec, key: hec-token}
+            - name: SPLUNK_HEC_URL
+              valueFrom:
+                configMapKeyRef: {name: splunk-hec-config, key: hec-endpoint}
+            - name: SPLUNK_INDEX
+              valueFrom:
+                configMapKeyRef: {name: splunk-hec-config, key: hec-index}
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: 500m, memory: 512Mi}
+          volumeMounts:
+            - {name: container-logs, mountPath: /var/log/containers, readOnly: true}
+            - {name: hec-config, mountPath: /opt/splunkforwarder/etc/system/local}
+      volumes:
+        - name: container-logs
+          hostPath: {path: /var/log/containers}
+        - name: hec-config
+          configMap: {name: splunk-hec-config}

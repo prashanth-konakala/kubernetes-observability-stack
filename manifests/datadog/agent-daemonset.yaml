@@ -1,0 +1,60 @@
+# Datadog Agent DaemonSet (example). In production, prefer the Datadog
+# Operator or Helm chart. APM + log collection + live processes enabled.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: datadog-agent
+  namespace: observability
+  labels: {app: datadog-agent}
+spec:
+  selector:
+    matchLabels: {app: datadog-agent}
+  template:
+    metadata:
+      labels: {app: datadog-agent}
+    spec:
+      hostNetwork: true
+      hostPID: true
+      tolerations:
+        - {operator: Exists}
+      containers:
+        - name: agent
+          image: gcr.io/datadoghq/agent:7 # pin a version in production
+          env:
+            - name: DD_API_KEY
+              valueFrom:
+                secretKeyRef: {name: datadog-keys, key: api-key}
+            - name: DD_SITE
+              value: datadoghq.com
+            - name: DD_CLUSTER_NAME
+              value: eks-prod
+            - name: DD_APM_ENABLED
+              value: "true"
+            - name: DD_LOGS_ENABLED
+              value: "true"
+            - name: DD_LOGS_CONFIG_CONTAINER_COLLECT_ALL
+              value: "true"
+            - name: DD_KUBERNETES_KUBELET_HOST
+              valueFrom:
+                fieldRef: {fieldPath: status.hostIP}
+            - name: DD_CLUSTER_AGENT_ENABLED
+              value: "true"
+            - name: DD_CLUSTER_AGENT_URL
+              value: https://datadog-cluster-agent.observability.svc:5005
+          ports:
+            - {name: apm, containerPort: 8126}
+            - {name: dogstatsd, containerPort: 8125, protocol: UDP}
+          resources:
+            requests: {cpu: 200m, memory: 256Mi}
+            limits: {cpu: 1000m, memory: 512Mi}
+          volumeMounts:
+            - {name: dockersocket, mountPath: /var/run/docker.sock, readOnly: true}
+            - {name: procdir, mountPath: /host/proc, readOnly: true}
+            - {name: cgroups, mountPath: /host/sys/fs/cgroup, readOnly: true}
+      volumes:
+        - name: dockersocket
+          hostPath: {path: /var/run/docker.sock}
+        - name: procdir
+          hostPath: {path: /proc}
+        - name: cgroups
+          hostPath: {path: /sys/fs/cgroup}
